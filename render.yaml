@@ -10,9 +10,9 @@ services:
         value: 3.11.9
       - key: ENVIRONMENT
         value: production
-      - key: SUPABASE_URL
+      - key: AUTH_JWT_SECRET
         sync: false
-      - key: SUPABASE_PUBLISHABLE_KEY
+      - key: AUTH_USERS_JSON
         sync: false
-      - key: SUPABASE_SECRET_KEY
-        sync: false
+      - key: AUTH_TOKEN_TTL_HOURS
+        value: "24"

@@ -209,6 +209,8 @@ jobs:
     needs: [frontend-ci, security-audit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
     steps:
       - name: Checkout do Repositório
@@ -222,6 +224,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Compilar Frontend para Cloudflare
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         run: |
           cd frontend
           npm ci
@@ -236,8 +239,6 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy frontend/dist --project-name=ledger --branch=main
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
   # ============================================================================
   # 7. ENTREGA CONTÍNUA (CD): RENDER BACKEND (OPCIONAL VIA WEBHOOK)
@@ -247,11 +248,11 @@ jobs:
     needs: [publish-docker]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
 
     steps:
       - name: Notificar Deploy Hook
         if: ${{ env.RENDER_DEPLOY_HOOK_URL != '' }}
         run: |
-          curl -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
-        env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          curl -fsS -X POST "${RENDER_DEPLOY_HOOK_URL}"

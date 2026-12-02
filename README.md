@@ -91,9 +91,9 @@ O Ledger foi desenhado para hospedar múltiplas ferramentas sob o mesmo ecossist
 A privacidade dos dados financeiros é um pilar intransponível:
 
 1. **Zero Armazenamento Contábil**: Nenhuma planilha enviada, nenhum lançamento e nenhum CNPJ é gravado em disco ou persistido em banco de dados. O processamento ocorre exclusivamente na memória volátil (RAM) e é liberado ao término da resposta HTTP.
-2. **Padrão BFF (Zero Keys no Frontend)**: O pacote `@supabase/supabase-js` e quaisquer chaves de provedores foram 100% eliminados do cliente web. Todo o fluxo de autenticação é intermediado pelo servidor FastAPI (`/api/auth/*`).
-3. **Fail-Closed em Produção**: Caso as variáveis de autenticação não estejam configuradas em produção, a API recusa conexões com erro 500/401, impedindo qualquer modo de teste aberto na nuvem.
-4. **Acesso Controlado no Provedor**: O acesso é concedido diretamente para os usuários cadastrados e ativados no Supabase Auth, sem necessidade de sincronizar whitelists manuais no servidor.
+2. **Padrão BFF (Zero Keys no Frontend)**: Nenhuma chave ou SDK de provedores externos existe no cliente web. Todo o fluxo de autenticação é intermediado pelo servidor FastAPI (`/api/auth/*`).
+3. **Autenticação Nativa (JWT HS256 + scrypt)**: Credenciais são validadas diretamente no backend contra hashes `scrypt` configurados por variáveis de ambiente (`AUTH_JWT_SECRET` e `AUTH_USERS_JSON`), com zero dependência de serviços externos e sem risco de pausa por inatividade.
+4. **Fail-Closed em Produção**: Caso as variáveis de autenticação não estejam configuradas em produção, a API recusa conexões com erro 500/401, impedindo qualquer modo de teste aberto na nuvem.
 
 ---
 
@@ -174,18 +174,12 @@ cd frontend && npm run build
                                      ▼
               ┌──────────────────────────────────────────────┐
               │             Render / Fly.io API              │
-              │         (Contêiner Docker FastAPI)           │
-              └──────────────────────┬───────────────────────┘
-                                     │ Validação Servidor-a-Servidor
-                                     ▼
-              ┌──────────────────────────────────────────────┐
-              │            Supabase Auth (Zero-Storage)      │
-              │            (Apenas controle de login)        │
+              │  (FastAPI · Auth JWT Nativa + Zero-Storage)  │
               └──────────────────────────────────────────────┘
 ```
 
 * **Frontend**: Compilado estaticamente e hospedado no **Cloudflare Pages** sob o domínio customizado `ledger.bregalda.com`.
-* **Backend**: Contêiner Docker implantado no **Render** (Web Service) ou **Fly.io**, com porta `8000` e variáveis de ambiente secretas protegidas no servidor.
+* **Backend**: Contêiner Docker implantado no **Render** (Web Service) ou **Fly.io**, com porta `8000` e variáveis de ambiente (`AUTH_JWT_SECRET` e `AUTH_USERS_JSON`) protegidas no servidor. Use `python -m backend.auth_cli build-users` para gerar a configuração.
 
 ---
 

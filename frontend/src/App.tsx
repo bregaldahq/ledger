@@ -379,7 +379,7 @@ export default function App() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <img
-            src="/brand/icone_bregalda.svg"
+            src="./brand/icone_bregalda.svg"
             alt="Bregalda"
             style={{ width: '18px', height: '18px', borderRadius: '3px' }}
           />

@@ -515,7 +515,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                         textAlign: 'right',
                         fontWeight: lDebito ? 600 : 400,
                         color: lDebito
-                          ? isConciliado
+                          ? lDebito.status === 'conciliado'
                             ? '#713F12'
                             : 'var(--blue-lapis)'
                           : 'var(--text-muted)',
@@ -523,7 +523,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                       }}
                     >
                       {lDebito ? (
-                        isConciliado && lDebito.par !== null ? (
+                        lDebito.status === 'conciliado' && lDebito.par !== null ? (
                           <button
                             type="button"
                             className="btn-valor-par"
@@ -552,7 +552,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                         textAlign: 'right',
                         fontWeight: lCredito ? 600 : 400,
                         color: lCredito
-                          ? isConciliado
+                          ? lCredito.status === 'conciliado'
                             ? '#713F12'
                             : 'var(--red-lapis)'
                           : 'var(--text-muted)',
@@ -560,7 +560,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                       }}
                     >
                       {lCredito ? (
-                        isConciliado && lCredito.par !== null ? (
+                        lCredito.status === 'conciliado' && lCredito.par !== null ? (
                           <button
                             type="button"
                             className="btn-valor-par"

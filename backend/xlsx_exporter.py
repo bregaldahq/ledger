@@ -272,6 +272,8 @@ def gerar_xlsx_colorido(razao_dict: dict, apenas_pendentes: bool = False) -> byt
                 c_saldo.alignment = Alignment(horizontal="right", vertical="center")
             for c_idx in range(1, 8):
                 ws.cell(linha_atual, c_idx).border = borda_fina
+            linha_atual += 1
+
         elif tipo == "sem_pendencias":
             ws.cell(linha_atual, 1, "")
             c_aviso = ws.cell(linha_atual, 2, "Nenhuma pendência encontrada. Todos os lançamentos deste período foram quitados/conciliados.")

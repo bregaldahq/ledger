@@ -302,6 +302,17 @@ def test_exportacao_xlsx_com_linhas_completas():
     ws = wb.active
     assert ws.max_row > 5
 
+    # Regressão: SALDO ANTERIOR não pode ser sobrescrito pelo primeiro lançamento
+    linhas_valores = [[c.value for c in row] for row in ws.iter_rows()]
+    idx_saldo_ant = next((i for i, r in enumerate(linhas_valores) if r[1] == "SALDO ANTERIOR"), None)
+    idx_primeiro_lanc = next((i for i, r in enumerate(linhas_valores) if r[1] and "CERVEJARIA BRASIL" in str(r[1])), None)
+    assert idx_saldo_ant is not None, "Linha SALDO ANTERIOR ausente na exportação completa"
+    assert idx_primeiro_lanc is not None
+    assert idx_primeiro_lanc == idx_saldo_ant + 1
+    assert linhas_valores[idx_saldo_ant][5] == 10500.0
+    # Primeiro lançamento não deve herdar negrito do SALDO ANTERIOR
+    assert ws.cell(idx_primeiro_lanc + 1, 2).font.bold is not True
+
 
 def test_exportacao_e_releitura_roundtrip():
     # Cria uma planilha, lê com ler_xlsx, concilia, exporta com gerar_xlsx_colorido
@@ -317,6 +328,7 @@ def test_exportacao_e_releitura_roundtrip():
     razao_2 = ler_xlsx(bytes_exportados, "releitura.xlsx")
 
     assert razao_2.conta == razao_1.conta
+    assert razao_2.saldo_anterior == razao_1.saldo_anterior
     assert len(razao_2.lancamentos) == len(razao_1.lancamentos)
     assert [l.valor for l in razao_2.lancamentos] == [l.valor for l in razao_1.lancamentos]
     assert [l.tipo for l in razao_2.lancamentos] == [l.tipo for l in razao_1.lancamentos]

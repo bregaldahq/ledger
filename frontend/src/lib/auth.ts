@@ -125,7 +125,7 @@ export async function login(
         } else if (res.status === 404) {
           detalhe = 'Servidor da API não encontrado (404). Verifique se o backend está ativo e configurado na variável VITE_API_URL.';
         } else if (res.status === 500) {
-          detalhe = 'Erro interno no backend (500). Verifique as variáveis do Supabase (URL e chaves) no Render.';
+          detalhe = 'Erro interno no backend (500). Verifique as variáveis de autenticação (AUTH_JWT_SECRET e AUTH_USERS_JSON) no Render.';
         } else if (res.status === 502 || res.status === 503) {
           detalhe = 'O servidor backend está iniciando ou temporariamente em suspensão (502/503). Aguarde cerca de 30 segundos.';
         } else {

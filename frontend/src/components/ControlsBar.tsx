@@ -534,6 +534,7 @@ export const ControlsBar: React.FC<ControlsBarProps> = ({
                 {/* Opção 2: Apenas Pendentes (Limpo) */}
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setMenuExcelAberto(false);
                     onExportarExcel(true);

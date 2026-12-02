@@ -2,18 +2,20 @@
 
 Garante que:
 1. Ninguém acesse ou processe planilhas sem cabeçalho Authorization válido (401).
-2. Tokens forjados ou vazios sejam imediatamente rejeitados (401).
-3. E-mails fora da lista de autorizados sejam bloqueados (403).
-4. O bundle e código do frontend não contenham chaves administrativas (service_role, segredos, etc.).
+2. Tokens forjados, expirados, revogados ou vazios sejam imediatamente rejeitados (401).
+3. Em produção sem AUTH_JWT_SECRET/AUTH_USERS_JSON configurados, a API falhe fechado (500).
+4. O fluxo nativo JWT HS256 + scrypt valide credenciais, revogue no logout e bloqueie usuários removidos.
+5. O bundle e código do frontend não contenham chaves administrativas (service_role, segredos, etc.).
 """
 
+import json
 import os
 from pathlib import Path
 from fastapi.testclient import TestClient
 import pytest
 
 from backend.api import app
-from backend import auth
+from backend import auth, auth_cli
 
 client = TestClient(app)
 RAIZ = Path(__file__).resolve().parent.parent.parent
@@ -152,11 +154,11 @@ def test_login_com_senha_incorreta_retorna_401():
     assert "Senha incorreta" in response.json()["detail"]
 
 
-def test_producao_sem_supabase_falha_fechado(monkeypatch):
-    """Em modo de produção, se Supabase não estiver configurado no servidor, o sistema DEVE falhar fechado (500), nunca permitindo bypass."""
+def test_producao_sem_auth_configurada_falha_fechado(monkeypatch):
+    """Em produção, se AUTH_JWT_SECRET ou AUTH_USERS_JSON não estiverem configuradas, DEVE falhar fechado (500)."""
     monkeypatch.setattr(auth, "ENVIRONMENT", "production")
-    monkeypatch.setattr(auth, "SUPABASE_URL", "")
-    monkeypatch.setattr(auth, "SUPABASE_ANON_KEY", "")
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "")
+    monkeypatch.setattr(auth, "AUTH_USERS_JSON", "")
 
     # Login deve falhar com 500 (Fail-Closed)
     res_login = client.post(
@@ -166,7 +168,7 @@ def test_producao_sem_supabase_falha_fechado(monkeypatch):
     assert res_login.status_code == 500
     assert "Configuração de autenticação" in res_login.json()["detail"]
 
-    # Validação de token em produção sem Supabase configurado deve falhar com 500
+    # Validação de token em produção sem configuração deve falhar com 500
     res_me = client.get(
         "/api/auth/me",
         headers={"Authorization": "Bearer dev-token-qualquer"},
@@ -174,11 +176,163 @@ def test_producao_sem_supabase_falha_fechado(monkeypatch):
     assert res_me.status_code == 500
 
 
-def test_sanitizacao_supabase_url():
-    """Garante que sufixos como /rest/v1 ou /auth/v1 sejam removidos da SUPABASE_URL."""
-    assert auth._sanitizar_supabase_url("https://xyz.supabase.co/rest/v1") == "https://xyz.supabase.co"
-    assert auth._sanitizar_supabase_url("https://xyz.supabase.co/rest/v1/") == "https://xyz.supabase.co"
-    assert auth._sanitizar_supabase_url("https://xyz.supabase.co/auth/v1") == "https://xyz.supabase.co"
-    assert auth._sanitizar_supabase_url("https://xyz.supabase.co") == "https://xyz.supabase.co"
-    assert auth._sanitizar_supabase_url("https://custom.api.com/v1") == "https://custom.api.com"
+def test_config_parcial_falha_fechado_mesmo_em_dev(monkeypatch):
+    """Se apenas AUTH_USERS_JSON estiver definida (sem AUTH_JWT_SECRET), não pode cair silenciosamente no modo dev."""
+    monkeypatch.setattr(auth, "ENVIRONMENT", "development")
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "")
+    monkeypatch.setattr(auth, "AUTH_USERS_JSON", "[]")
+
+    res = client.post(
+        "/api/auth/login",
+        json={"email": "ricardo@bregalda.com.br", "password": "bregalda2026"},
+    )
+    assert res.status_code == 500
+
+
+def test_hash_scrypt_e_verificacao():
+    """Garante hash seguro com salt aleatório e validação em tempo constante."""
+    h1 = auth.gerar_hash_senha("MinhaSenhaForte#2026")
+    h2 = auth.gerar_hash_senha("MinhaSenhaForte#2026")
+    assert h1.startswith("scrypt$")
+    assert h1 != h2  # salts diferentes
+    assert auth.verificar_senha("MinhaSenhaForte#2026", h1) is True
+    assert auth.verificar_senha("SenhaErrada", h1) is False
+    assert auth.verificar_senha("MinhaSenhaForte#2026", "hash_invalido") is False
+
+
+def test_auth_nativo_login_me_logout_e_revogacao(monkeypatch):
+    """Testa fluxo completo de autenticação JWT nativa (login -> me -> logout -> token revogado)."""
+    secret = "chave-secreta-super-forte-para-testes-jwt-2026-xyz"
+    users = [
+        {
+            "id": "usr_mae",
+            "email": "mae@bregalda.com.br",
+            "nome": "Mãe do Ricardo",
+            "password_hash": auth.gerar_hash_senha("SenhaDaMae!2026"),
+        }
+    ]
+    monkeypatch.setattr(auth, "ENVIRONMENT", "production")
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", secret)
+    monkeypatch.setattr(auth, "AUTH_USERS_JSON", json.dumps(users))
+    auth._TOKENS_REVOGADOS.clear()
+    auth._FALHAS_LOGIN.clear()
+
+    # 1. Senha incorreta -> 401
+    res_erro = client.post(
+        "/api/auth/login",
+        json={"email": "mae@bregalda.com.br", "password": "errada"},
+    )
+    assert res_erro.status_code == 401
+
+    # 2. E-mail não cadastrado -> 401
+    res_inexistente = client.post(
+        "/api/auth/login",
+        json={"email": "invasor@exemplo.com", "password": "SenhaDaMae!2026"},
+    )
+    assert res_inexistente.status_code == 401
+
+    # 3. dev-token NÃO funciona quando auth nativo está ativo -> 401
+    res_dev = client.get(
+        "/api/auth/me",
+        headers={"Authorization": "Bearer dev-token-mae@bregalda.com.br"},
+    )
+    assert res_dev.status_code == 401
+
+    # 4. Login válido -> retorna JWT HS256
+    res_ok = client.post(
+        "/api/auth/login",
+        json={"email": "MAE@BREGALDA.COM.BR", "password": "SenhaDaMae!2026"},
+    )
+    assert res_ok.status_code == 200
+    dados = res_ok.json()
+    token = dados["token"]
+    assert token.count(".") == 2
+    assert dados["usuario"] == {
+        "id": "usr_mae",
+        "email": "mae@bregalda.com.br",
+        "nome": "Mãe do Ricardo",
+    }
+
+    # 5. /api/auth/me aceita o JWT válido
+    res_me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert res_me.status_code == 200
+    assert res_me.json()["usuario"]["email"] == "mae@bregalda.com.br"
+
+    # 6. Logout revoga o JWT em memória
+    res_logout = client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
+    assert res_logout.status_code == 200
+
+    # 7. Reutilizar o JWT após logout deve retornar 401
+    res_me_revogado = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert res_me_revogado.status_code == 401
+
+
+def test_jwt_expirado_adulterado_e_usuario_removido(monkeypatch):
+    """Garante rejeição de JWT expirado, assinatura adulterada, alg=none e usuário removido."""
+    secret = "chave-secreta-super-forte-para-testes-jwt-2026-xyz"
+    users = [
+        {
+            "id": "usr_1",
+            "email": "contador@bregalda.com.br",
+            "nome": "Contador",
+            "password_hash": auth.gerar_hash_senha("Senha123!"),
+        }
+    ]
+    monkeypatch.setattr(auth, "ENVIRONMENT", "production")
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", secret)
+    monkeypatch.setattr(auth, "AUTH_USERS_JSON", json.dumps(users))
+    auth._TOKENS_REVOGADOS.clear()
+
+    # JWT expirado
+    token_expirado = auth.criar_jwt(users[0], secret, ttl_segundos=-10)
+    assert auth.decodificar_jwt(token_expirado, secret) is None
+    res_exp = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token_expirado}"})
+    assert res_exp.status_code == 401
+
+    # Assinatura adulterada
+    token_valido = auth.criar_jwt(users[0], secret, ttl_segundos=3600)
+    h, p, s = token_valido.split(".")
+    token_adulterado = f"{h}.{p}.{'A' * len(s)}"
+    assert auth.decodificar_jwt(token_adulterado, secret) is None
+
+    # Ataque alg=none
+    header_none = auth._b64url_encode(json.dumps({"alg": "none", "typ": "JWT"}).encode())
+    assert auth.decodificar_jwt(f"{header_none}.{p}.", secret) is None
+
+    # Usuário removido de AUTH_USERS_JSON invalida token ainda dentro do prazo
+    outro_user = [
+        {
+            "id": "usr_2",
+            "email": "outro@bregalda.com.br",
+            "nome": "Outro",
+            "password_hash": auth.gerar_hash_senha("OutraSenha!"),
+        }
+    ]
+    monkeypatch.setattr(auth, "AUTH_USERS_JSON", json.dumps(outro_user))
+    res_removido = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token_valido}"})
+    assert res_removido.status_code == 401
+
+
+def test_auth_cli_build_users_gera_config_valida(capsys):
+    """Valida que o CLI gera AUTH_JWT_SECRET e AUTH_USERS_JSON utilizáveis diretamente pelo auth."""
+    code = auth_cli.main([
+        "build-users",
+        "--user",
+        "ricardo@bregalda.com.br:Ricardo Bregalda:SenhaTeste#1",
+        "--user",
+        "mae@bregalda.com.br:Mãe do Ricardo:SenhaTeste#2",
+    ])
+    assert code == 0
+    out = capsys.readouterr().out
+    linhas = dict(
+        linha.split("=", 1)
+        for linha in out.splitlines()
+        if "=" in linha and linha.startswith("AUTH_")
+    )
+    assert len(linhas["AUTH_JWT_SECRET"]) >= 32
+    usuarios = auth._carregar_usuarios_configurados(linhas["AUTH_USERS_JSON"])
+    assert "ricardo@bregalda.com.br" in usuarios
+    assert "mae@bregalda.com.br" in usuarios
+    assert auth.verificar_senha("SenhaTeste#1", usuarios["ricardo@bregalda.com.br"]["password_hash"])
+    assert auth.verificar_senha("SenhaTeste#2", usuarios["mae@bregalda.com.br"]["password_hash"])
 

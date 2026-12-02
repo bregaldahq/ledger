@@ -25,7 +25,7 @@ from .xls_reader import ArquivoInvalido
 
 app = FastAPI(
     title="Conferidor de Razão API",
-    version="1.0.0",
+    version="1.1.0",
 )
 
 app.add_middleware(
