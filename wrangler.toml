@@ -1,3 +1,8 @@
 name = "ledger"
 compatibility_date = "2024-09-01"
-pages_build_output_dir = "frontend/dist"
+
+# Deploy via Cloudflare Workers (static assets): o build do Git roda
+# `cd frontend && npm install && npm run build` e depois `npx wrangler deploy`.
+[assets]
+directory = "./frontend/dist"
+not_found_handling = "single-page-application"
