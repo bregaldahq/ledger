@@ -7,7 +7,7 @@
  * Notifica a aplicação caso a sessão expire ou o acesso seja revogado (401/403).
  */
 
-import type { RazaoData } from '../types';
+import type { ConferenciaFornecedoresData, RazaoData } from '../types';
 import { obterTokenAcesso } from './auth';
 
 export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
@@ -139,6 +139,65 @@ export async function exportarExcel(
   }
 
   return await resposta.blob();
+}
+
+/**
+ * Envia o Balancete e o relatório de Contas a Pagar (CPR) em PDF e retorna
+ * o cruzamento dos fornecedores (presentes, divergentes, ausentes).
+ */
+export async function conferirFornecedores(
+  balancete: File,
+  cpr: File
+): Promise<ConferenciaFornecedoresData> {
+  for (const [rotulo, arquivo] of [['balancete', balancete], ['CPR', cpr]] as const) {
+    if (!arquivo.name.toLowerCase().endsWith('.pdf')) {
+      throw new Error(`O ${rotulo} deve ser um arquivo PDF.`);
+    }
+  }
+
+  const token = await obterTokenAcesso();
+  if (!token) {
+    throw new SessaoExpiradaError('Acesso bloqueado: usuário não autenticado. Faça login para continuar.');
+  }
+
+  const formData = new FormData();
+  formData.append('balancete', balancete);
+  formData.append('cpr', cpr);
+
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${API_BASE}/api/conferir-fornecedores`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+  } catch (err) {
+    console.error('Falha de rede ao conectar à API:', err);
+    throw new Error(
+      'Não foi possível conectar ao servidor de processamento. Verifique se a API está online ou sua conexão com a internet.'
+    );
+  }
+
+  let detalhe: string | null = null;
+  if (!resposta.ok) {
+    try {
+      const corpo = await resposta.json();
+      if (corpo?.detail) detalhe = String(corpo.detail);
+    } catch {
+      // mantém mensagem padrão
+    }
+  }
+
+  if (resposta.status === 401 || resposta.status === 403) {
+    throw new SessaoExpiradaError(
+      detalhe ?? 'Sua sessão expirou ou seu usuário não possui permissão para acessar este projeto.'
+    );
+  }
+  if (!resposta.ok) {
+    throw new Error(detalhe ?? `Erro ao conferir fornecedores (${resposta.status})`);
+  }
+
+  return (await resposta.json()) as ConferenciaFornecedoresData;
 }
 
 /**

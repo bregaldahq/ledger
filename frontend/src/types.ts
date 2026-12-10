@@ -126,3 +126,47 @@ export function formatarData(dataIso: string | null | undefined): string {
   }
   return dataIso;
 }
+
+// ---------------------------------------------------------------------------
+// Conferência de Fornecedores: Balancete x CPR (contas a pagar)
+// ---------------------------------------------------------------------------
+
+export type StatusFornecedor = 'confere' | 'divergente' | 'ausente_cpr' | 'so_cpr' | 'zerado';
+
+export interface ItemFornecedor {
+  status: StatusFornecedor;
+  nome_balancete: string | null;
+  codigo_balancete: string | null;
+  classificacao: string | null;
+  saldo_balancete: number | null; // centavos (credor positivo)
+  nome_cpr: string | null;
+  codigo_cpr: string | null;
+  cnpj: string | null;
+  saldo_cpr: number | null; // centavos
+  titulos: number | null;
+  diferenca: number | null; // balancete - CPR, centavos
+  criterio: 'nome' | 'valor' | null;
+  similaridade: number | null;
+  generica: boolean;
+}
+
+export interface ConferenciaFornecedoresData {
+  arquivos: { balancete: string; cpr: string };
+  balancete: {
+    empresa: string;
+    periodo: string;
+    total_grupo: number;
+    total_analiticas: number;
+    qtd_contas: number;
+  };
+  cpr: { data_base: string; total_geral: number; qtd_fornecedores: number };
+  resumo: {
+    confere: Totais;
+    divergente: Totais;
+    ausente_cpr: Totais;
+    so_cpr: Totais;
+    zerado: Totais;
+    diferenca_total: number;
+  };
+  itens: ItemFornecedor[];
+}

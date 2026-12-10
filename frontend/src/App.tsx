@@ -3,7 +3,8 @@ import type { RazaoData, Lancamento, FiltroStatus, Usuario } from './types';
 import { formatarData } from './types';
 import { processarPlanilha, exportarExcel, baixarBlob, verificarSaudeApi, SessaoExpiradaError } from './lib/api';
 import { obterSessao, logout, onAuthStateChange } from './lib/auth';
-import { Navbar } from './components/Navbar';
+import { Navbar, type Modulo } from './components/Navbar';
+import { ConferenciaFornecedores } from './components/ConferenciaFornecedores';
 import { Dropzone } from './components/Dropzone';
 import { MetricsStrip } from './components/MetricsStrip';
 import { ControlsBar } from './components/ControlsBar';
@@ -13,6 +14,9 @@ import { LoginScreen } from './components/LoginScreen';
 import { ShieldCheck, Loader2 } from 'lucide-react';
 
 export default function App() {
+  // Módulo ativo da suíte
+  const [modulo, setModulo] = useState<Modulo>('razao');
+
   // Estado de Dados Contábeis
   const [dados, setDados] = useState<RazaoData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -285,6 +289,8 @@ export default function App() {
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       {/* 1. Barra Superior de Navegação */}
       <Navbar
+        modulo={modulo}
+        onModuloChange={setModulo}
         apiOnline={apiOnline}
         hasData={Boolean(dados)}
         onReset={handleReset}
@@ -306,7 +312,12 @@ export default function App() {
           flexDirection: 'column',
         }}
       >
-        {!dados ? (
+        {/* Módulo Fornecedores x CPR (mantido montado para preservar o resultado ao alternar) */}
+        <div style={{ display: modulo === 'fornecedores' ? 'block' : 'none' }}>
+          <ConferenciaFornecedores onSessaoExpirada={handleLogout} />
+        </div>
+
+        {modulo !== 'razao' ? null : !dados ? (
           /* Estado Inicial: Área de Drag & Drop Convidativa */
           <div
             style={{

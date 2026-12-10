@@ -12,10 +12,11 @@ from typing import Any, Optional
 
 from fastapi import Body, Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from . import ledger, reconciler, xlsx_exporter, xlsx_reader
+from . import fornecedores, ledger, reconciler, xlsx_exporter, xlsx_reader
 from .auth import (
     autenticar_credenciais,
     encerrar_sessao,
@@ -106,6 +107,44 @@ async def processar(
 
     resumo = reconciler.conciliar(razao)
     return {**razao.como_dicionario(), "resumo": resumo}
+
+
+LIMITE_PDF_BYTES = 20 * 1024 * 1024
+
+
+async def _ler_pdf_upload(arquivo: UploadFile, rotulo: str) -> bytes:
+    nome = arquivo.filename or ""
+    if os.path.splitext(nome)[1].lower() != ".pdf":
+        raise HTTPException(status_code=400, detail=f"O {rotulo} deve ser um arquivo .pdf")
+    conteudo = await arquivo.read()
+    if len(conteudo) > LIMITE_PDF_BYTES:
+        raise HTTPException(status_code=413, detail=f"O {rotulo} excede o limite de 20 MB")
+    return conteudo
+
+
+@app.post("/api/conferir-fornecedores")
+async def conferir_fornecedores(
+    balancete: UploadFile = File(...),
+    cpr: UploadFile = File(...),
+    usuario: dict[str, Any] = Depends(validar_usuario_autorizado),
+) -> dict[str, Any]:
+    """Cruza o grupo FORNECEDORES do balancete com o relatório de contas a pagar (CPR)."""
+    pdf_balancete = await _ler_pdf_upload(balancete, "balancete")
+    pdf_cpr = await _ler_pdf_upload(cpr, "CPR")
+
+    # Leitura de PDF é CPU-bound: roda fora do event loop para não travar outras requisições
+    try:
+        dados_balancete = await run_in_threadpool(fornecedores.ler_balancete, pdf_balancete)
+    except fornecedores.PdfInvalido as erro:
+        raise HTTPException(status_code=422, detail=f"Balancete: {erro}")
+    try:
+        dados_cpr = await run_in_threadpool(fornecedores.ler_cpr, pdf_cpr)
+    except fornecedores.PdfInvalido as erro:
+        raise HTTPException(status_code=422, detail=f"CPR: {erro}")
+
+    resultado = fornecedores.conferir(dados_balancete, dados_cpr)
+    resultado["arquivos"] = {"balancete": balancete.filename, "cpr": cpr.filename}
+    return resultado
 
 
 @app.post("/api/exportar-excel")

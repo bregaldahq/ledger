@@ -2,7 +2,16 @@ import React from 'react';
 import type { Usuario } from '../types';
 import { ArrowLeftRight, LogOut, User } from 'lucide-react';
 
+export type Modulo = 'razao' | 'fornecedores';
+
+const MODULOS: { chave: Modulo; rotulo: string }[] = [
+  { chave: 'razao', rotulo: 'Conferidor de Razão' },
+  { chave: 'fornecedores', rotulo: 'Fornecedores × CPR' },
+];
+
 interface NavbarProps {
+  modulo: Modulo;
+  onModuloChange: (modulo: Modulo) => void;
   apiOnline: boolean;
   hasData: boolean;
   onReset: () => void;
@@ -13,6 +22,8 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
+  modulo,
+  onModuloChange,
   apiOnline,
   hasData,
   onReset,
@@ -72,16 +83,30 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 /
               </span>
-              <span
-                style={{
-                  fontSize: '0.875rem',
-                  fontWeight: 600,
-                  color: 'var(--purple)',
-                  letterSpacing: '-0.01em',
-                }}
-              >
-                Conferidor de Razão
-              </span>
+              <nav aria-label="Módulos" style={{ display: 'flex', gap: '0.25rem' }}>
+                {MODULOS.map((m) => {
+                  const ativo = modulo === m.chave;
+                  return (
+                    <button
+                      key={m.chave}
+                      type="button"
+                      aria-current={ativo ? 'page' : undefined}
+                      onClick={() => onModuloChange(m.chave)}
+                      style={{
+                        fontSize: '0.875rem',
+                        fontWeight: 600,
+                        letterSpacing: '-0.01em',
+                        padding: '0.15rem 0.5rem',
+                        borderRadius: 'var(--radius-control)',
+                        color: ativo ? 'var(--purple)' : 'var(--text-muted)',
+                        backgroundColor: ativo ? 'var(--purple-subtle)' : 'transparent',
+                      }}
+                    >
+                      {m.rotulo}
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
             <div
               style={{
@@ -151,7 +176,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         {/* Botão de Trocar Planilha (quando houver dados) */}
-        {hasData && (
+        {hasData && modulo === 'razao' && (
           <button
             type="button"
             onClick={onReset}
